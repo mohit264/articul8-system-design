@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>AI PR Review Agent — Dry-Run Simulator</title>
+<style>
+:root{
+  --bg:#FAF9F6; --ink:#111; --muted:#666; --line:#1a1a1a;
+  --soft:#e9e7e1; --softer:#f1efe8; --paper:#fff;
+  --live:#0A66FF; --warn:#C44; --pulse:#0A66FF;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.45 ui-sans-serif,system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif}
+.app{display:grid;grid-template-columns:240px 1fr 420px;grid-template-rows:48px 1fr 240px;
+  height:100vh;border-top:1px solid var(--line)}
+.topbar{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:var(--bg)}
+.topbar .title{font-weight:600;letter-spacing:.2px}
+.topbar .sub{color:var(--muted);font-size:12px}
+.topbar .gap{flex:1}
+.btn{border:1px solid var(--line);background:var(--paper);padding:6px 10px;
+  font:inherit;cursor:pointer;border-radius:4px}
+.btn:hover{background:#000;color:#fff}
+.btn[disabled]{opacity:.4;cursor:default}
+.btn.primary{background:#000;color:#fff}
+select{font:inherit;border:1px solid var(--line);background:var(--paper);padding:5px 8px;border-radius:4px}
+.tree{grid-column:1/2;border-right:1px solid var(--line);overflow:auto;padding:10px 12px;background:var(--bg)}
+.tree h4{margin:8px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+.tree ul{list-style:none;padding:0;margin:0 0 6px}
+.tree li{padding:2px 4px;border-radius:3px;cursor:pointer;font-size:12.5px;color:#333}
+.tree li.touched{background:#fff;color:var(--ink);border:1px solid var(--soft)}
+.tree li.active{background:#000;color:#fff;border-color:#000}
+.diagram{grid-column:2/3;border-right:1px solid var(--line);position:relative;overflow:hidden;background:
+  radial-gradient(ellipse at top,#fff 0%,var(--bg) 60%)}
+.diagram svg{width:100%;height:100%}
+.box rect{fill:var(--paper);stroke:#bbb;stroke-width:1}
+.box text{fill:#444;font-size:12px;font-weight:500}
+.box.ringext rect{fill:#f3f1ea;stroke:#999;stroke-dasharray:3 3}
+.box.ring1 rect{fill:#f7f6f1;stroke:#cdcabe}
+.box.ring2 rect{fill:#fff;stroke:#1a1a1a}
+.box.ring3 rect{fill:#fff7ee;stroke:#d8a96b}
+.box.touched rect{stroke-width:2;stroke:#0A66FF}
+.box.touched text{fill:#0A66FF;font-weight:600}
+.box.active rect{stroke:#0A66FF;stroke-width:3;fill:#eaf2ff;animation:pulse 1.4s ease-in-out infinite}
+.box.error rect{stroke:#C44;stroke-width:3;fill:#fbecec;animation:none}
+.box.warn  rect{stroke:#C49C44;stroke-width:2;fill:#fff6e3}
+@keyframes pulse{
+  0%{filter:drop-shadow(0 0 0 rgba(10,102,255,0))}
+  50%{filter:drop-shadow(0 0 6px rgba(10,102,255,.65))}
+  100%{filter:drop-shadow(0 0 0 rgba(10,102,255,0))}
+}
+.edge{stroke:#bbb;stroke-width:1.2;fill:none}
+.edge.touched{stroke:#0A66FF;stroke-width:2}
+.edge.active {stroke:#0A66FF;stroke-width:2.4;stroke-dasharray:6 4;animation:flow 1s linear infinite}
+.edge.error  {stroke:#C44;stroke-width:2.4}
+@keyframes flow{from{stroke-dashoffset:30}to{stroke-dashoffset:0}}
+.inspector{grid-column:3/4;grid-row:2/3;overflow:auto;padding:14px 16px;background:var(--paper);border-left:1px solid var(--line)}
+.inspector h3{margin:0 0 4px;font-size:14px;letter-spacing:.2px}
+.inspector .file{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#0A66FF;margin:0 0 8px;word-break:break-all}
+.inspector .meta{display:grid;grid-template-columns:80px 1fr;gap:4px 10px;font-size:12.5px;margin:8px 0 12px}
+.inspector .meta b{color:var(--muted);font-weight:500}
+.inspector .lab{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:14px 0 4px}
+pre.io{background:#f4f3ee;border:1px solid var(--soft);padding:8px 10px;border-radius:4px;
+  font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;margin:0}
+pre.code{background:#0e0e0e;color:#eee;padding:10px 12px;border-radius:4px;
+  font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;margin:6px 0}
+.timeline{grid-column:1/3;grid-row:3/4;border-top:1px solid var(--line);padding:10px 14px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;gap:8px}
+.timeline .track{position:relative;height:34px;background:var(--softer);border:1px solid var(--soft);border-radius:4px}
+.tick{position:absolute;top:0;bottom:0;width:1px;background:#bbb}
+.tick .lab{position:absolute;top:34px;font-size:10px;color:var(--muted);transform:translateX(-50%)}
+.tick.major{background:#666}
+.tick.event{background:#0A66FF;width:2px;cursor:pointer}
+.tick.event.error{background:#C44}
+.tick.event.warn{background:#C49C44}
+.cursor{position:absolute;top:-2px;bottom:-2px;width:2px;background:#000}
+.cursor::after{content:"";position:absolute;left:-5px;top:-6px;width:12px;height:12px;background:#000;border-radius:50%}
+.log{grid-column:3/4;grid-row:3/4;border-top:1px solid var(--line);background:#0e0e0e;color:#eee;
+  font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow:auto;padding:8px 10px}
+.log .row{padding:1px 0;cursor:pointer;opacity:.55}
+.log .row.fired{opacity:1}
+.log .row.current{background:#1d3a76}
+.log .row.error{color:#ff8a8a}
+.log .row.warn{color:#ffd28a}
+.log .t{color:#888;display:inline-block;width:64px}
+.legend{display:flex;gap:14px;align-items:center;font-size:11px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.dot.r1{background:#cdcabe}.dot.r2{background:#1a1a1a}.dot.r3{background:#d8a96b}.dot.ext{background:#999}
+.kbd{font:11px ui-monospace,Menlo;border:1px solid #ccc;border-bottom-width:2px;border-radius:3px;padding:0 4px;background:#fff;color:#444}
+.help{font-size:11px;color:var(--muted)}
+@media (max-width:1100px){
+  .app{grid-template-columns:200px 1fr 360px}
+}
+
+.plain{font-size:14px;line-height:1.55;color:#222;margin:6px 0 10px;border-left:3px solid #0A66FF;padding:6px 12px;background:#f3f7ff;border-radius:3px}
+.introCard h3{margin-top:0}
+.introCard .pr-card{border:1px solid #ddd;border-radius:6px;padding:10px 12px;background:#fff;margin:8px 0}
+.introCard .pr-card .head{display:flex;gap:8px;align-items:center;font-size:12px;color:#666;margin-bottom:4px}
+.introCard .pr-card .title{font-weight:600;font-size:14px;margin:0 0 4px;color:#111}
+.introCard .pr-card .files{font:11px ui-monospace,Menlo;color:#444;margin:6px 0 0}
+.introCard pre.io{margin-top:6px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <span class="title">AI PR Review Agent — Dry-Run Simulator</span>
+    <span class="sub" id="scenSub"></span>
+    <span class="gap"></span>
+    <span class="legend">
+      <span><span class="dot r2"></span>pipeline</span>
+      <span><span class="dot r3"></span>cross-cutting</span>
+      <span><span class="dot r1"></span>plumbing</span>
+      <span><span class="dot ext"></span>external</span>
+    </span>
+    <select id="scen"></select>
+    <button class="btn" id="step-back" title="prev event (←)">⏮</button>
+    <button class="btn primary" id="play" title="play (space)">▶ Play</button>
+    <button class="btn" id="step-fwd" title="next event (→)">⏭</button>
+    <select id="speed">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+      <option value="16">16×</option>
+      <option value="64">64×</option>
+    </select>
+    <button class="btn" id="reset">Reset</button>
+  </div>
+
+  <aside class="tree" id="tree">
+    <h4>Repo files this scenario touches</h4>
+    <div id="treeBody"></div>
+    <div class="help" style="margin-top:14px">
+      <p><b>How to read this</b></p>
+      <p>Pick a scenario. Hit Play. Time advances; boxes that are "running right now" pulse blue, files that have been touched stay white, errors flash red.</p>
+      <p>Click any blue tick on the timeline, any line in the log, or any box on the diagram to scrub there. Arrows = step.</p>
+      <p>Right pane is the debugger view of the current step: who called what, with what input, what came back, and the real code on disk.</p>
+    </div>
+  </aside>
+
+  <main class="diagram">
+    <svg id="svg" viewBox="0 0 1080 480" preserveAspectRatio="xMidYMid meet">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs><g class="edges"><path class="edge" id="edge_github_in__main" d="M150,81.0 C162.5,81.0 162.5,81.0 175,81.0" marker-end="url(#arrow)"/><path class="edge" id="edge_main__webhook" d="M325,81.0 C337.5,81.0 337.5,81.0 350,81.0" marker-end="url(#arrow)"/><path class="edge" id="edge_webhook__queue" d="M510,81.0 C522.5,81.0 522.5,81.0 535,81.0" marker-end="url(#arrow)"/><path class="edge" id="edge_queue__worker" d="M695,81.0 C707.5,81.0 707.5,81.0 720,81.0" marker-end="url(#arrow)"/><path class="edge" id="edge_worker__orch" d="M720,81.0 C615.0,81.0 615.0,171.0 510,171.0" marker-end="url(#arrow)"/><path class="edge" id="edge_orch__memory" d="M510,171.0 C522.5,171.0 522.5,171.0 535,171.0" marker-end="url(#arrow)"/><path class="edge" id="edge_orch__agents" d="M430.0,192 C430.0,192 430.0,230 430.0,230" marker-end="url(#arrow)"/><path class="edge" id="edge_agents__prompts" d="M350,258.0 C322.5,258.0 322.5,251.0 295,251.0" marker-end="url(#arrow)"/><path class="edge" id="edge_agents__tools" d="M350,258.0 C322.5,258.0 322.5,307.0 295,307.0" marker-end="url(#arrow)"/><path class="edge" id="edge_agents__llm" d="M510,258.0 C522.5,258.0 522.5,258.0 535,258.0" marker-end="url(#arrow)"/><path class="edge" id="edge_agents__aggregate" d="M430.0,286 C430.0,286 430.0,320 430.0,320" marker-end="url(#arrow)"/><path class="edge" id="edge_aggregate__db" d="M510,341.0 C522.5,341.0 522.5,341.0 535,341.0" marker-end="url(#arrow)"/><path class="edge" id="edge_aggregate__integrations" d="M510,341.0 C615.0,341.0 615.0,341.0 720,341.0" marker-end="url(#arrow)"/><path class="edge" id="edge_integrations__github_out" d="M880,341.0 C890.0,341.0 890.0,341.0 900,341.0" marker-end="url(#arrow)"/></g><g class="boxes"><g class="box ext" id="box_github_in" data-id="github_in"><rect x="40" y="60" width="110" height="42" rx="6"/><text x="95.0" y="85.0" text-anchor="middle">GitHub</text></g><g class="box ring2" id="box_main" data-id="main"><rect x="175" y="60" width="150" height="42" rx="6"/><text x="250.0" y="85.0" text-anchor="middle">main.py (FastAPI)</text></g><g class="box ring2" id="box_webhook" data-id="webhook"><rect x="350" y="60" width="160" height="42" rx="6"/><text x="430.0" y="85.0" text-anchor="middle">webhook_receiver/</text></g><g class="box ring2" id="box_queue" data-id="queue"><rect x="535" y="60" width="160" height="42" rx="6"/><text x="615.0" y="85.0" text-anchor="middle">job_queue/ (Redis)</text></g><g class="box ring2" id="box_worker" data-id="worker"><rect x="720" y="60" width="140" height="42" rx="6"/><text x="790.0" y="85.0" text-anchor="middle">ARQ worker</text></g><g class="box ring2" id="box_orch" data-id="orch"><rect x="350" y="150" width="160" height="42" rx="6"/><text x="430.0" y="175.0" text-anchor="middle">orchestrator/</text></g><g class="box ring2" id="box_memory" data-id="memory"><rect x="535" y="150" width="180" height="42" rx="6"/><text x="625.0" y="175.0" text-anchor="middle">memory/ (Qdrant+Redis)</text></g><g class="box ring2" id="box_agents" data-id="agents"><rect x="350" y="230" width="160" height="56" rx="6"/><text x="430.0" y="262.0" text-anchor="middle">agents/ ×4 parallel</text></g><g class="box ring1" id="box_prompts" data-id="prompts"><rect x="175" y="230" width="120" height="42" rx="6"/><text x="235.0" y="255.0" text-anchor="middle">prompts/</text></g><g class="box ring1" id="box_tools" data-id="tools"><rect x="175" y="286" width="120" height="42" rx="6"/><text x="235.0" y="311.0" text-anchor="middle">tools/</text></g><g class="box ext" id="box_llm" data-id="llm"><rect x="535" y="230" width="160" height="56" rx="6"/><text x="615.0" y="262.0" text-anchor="middle">LLM (Anthropic/OAI)</text></g><g class="box ring2" id="box_aggregate" data-id="aggregate"><rect x="350" y="320" width="160" height="42" rx="6"/><text x="430.0" y="345.0" text-anchor="middle">aggregate node</text></g><g class="box ring2" id="box_db" data-id="db"><rect x="535" y="320" width="160" height="42" rx="6"/><text x="615.0" y="345.0" text-anchor="middle">database/ (Postgres)</text></g><g class="box ring2" id="box_integrations" data-id="integrations"><rect x="720" y="320" width="160" height="42" rx="6"/><text x="800.0" y="345.0" text-anchor="middle">integrations/github</text></g><g class="box ext" id="box_github_out" data-id="github_out"><rect x="900" y="320" width="140" height="42" rx="6"/><text x="970.0" y="345.0" text-anchor="middle">GitHub PR comment</text></g><g class="box ring3" id="box_observability" data-id="observability"><rect x="40" y="410" width="150" height="36" rx="6"/><text x="115.0" y="432.0" text-anchor="middle">observability/</text></g><g class="box ring3" id="box_economics" data-id="economics"><rect x="200" y="410" width="120" height="36" rx="6"/><text x="260.0" y="432.0" text-anchor="middle">economics/</text></g><g class="box ring3" id="box_reliability" data-id="reliability"><rect x="330" y="410" width="130" height="36" rx="6"/><text x="395.0" y="432.0" text-anchor="middle">reliability/</text></g><g class="box ring3" id="box_security" data-id="security"><rect x="470" y="410" width="110" height="36" rx="6"/><text x="525.0" y="432.0" text-anchor="middle">security/</text></g><g class="box ring3" id="box_hitl" data-id="hitl"><rect x="590" y="410" width="90" height="36" rx="6"/><text x="635.0" y="432.0" text-anchor="middle">hitl/</text></g><g class="box ring3" id="box_evaluation" data-id="evaluation"><rect x="690" y="410" width="160" height="36" rx="6"/><text x="770.0" y="432.0" text-anchor="middle">evaluation/ (CI only)</text></g><g class="box ring3" id="box_auth" data-id="auth"><rect x="860" y="410" width="140" height="36" rx="6"/><text x="930.0" y="432.0" text-anchor="middle">auth/ (JWT, RBAC)</text></g></g>
+    </svg>
+  </main>
+
+  <section class="inspector" id="inspector">
+    <div id="introCard" class="introCard">
+      <h3 style="margin:0 0 6px">The setup</h3>
+      <div id="introBody"></div>
+      <button class="btn primary" id="introPlay" style="margin-top:10px">▶ Play this scenario</button><p class="help" style="margin-top:10px;font-size:11px;color:#888">Keys: <span class="kbd">space</span> play · <span class="kbd">←</span><span class="kbd">→</span> step · <span class="kbd">1-6</span> scenario · <span class="kbd">R</span> reset · single-click a box = explainer · double-click = scrub</p>
+    </div>
+    <div id="stepCard" style="display:none">
+      <h3 id="ev-title">— click any box, log line, or timeline tick —</h3>
+      <p id="ev-plain" class="plain"></p>
+      <p class="file" id="ev-file"></p>
+      <div class="meta">
+        <b>t</b><span id="ev-t"></span>
+        <b>caller</b><span id="ev-caller"></span>
+        <b>fn</b><span id="ev-fn"></span>
+        <b>touches</b><span id="ev-touches"></span>
+        <b>cost</b><span id="ev-cost"></span>
+      </div>
+      <div class="lab">Input — what came in</div>
+      <pre class="io" id="ev-input">{}</pre>
+      <div class="lab">Output — what came out</div>
+      <pre class="io" id="ev-output">{}</pre>
+      <div class="lab" id="codeLab" style="display:none">Real code on disk</div>
+      <pre class="code" id="ev-code" style="display:none"></pre>
+    </div>
+    <div id="boxCard" style="display:none">
+      <div class="lab" style="margin-top:0">What this module does</div>
+      <h3 id="bx-title"></h3>
+      <p id="bx-body" class="plain"></p>
+      <button class="btn" id="bxBack" style="margin-top:8px">← back</button>
+    </div>
+    
+  </section>
+
+  <section class="timeline">
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <span style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)">Timeline</span>
+      <span class="help" id="tlabel">t = 0 ms</span>
+    </div>
+    <div class="track" id="track"></div>
+  </section>
+
+  <section class="log" id="log"></section>
+</div>
+
+<script>
+const SCENARIOS = {"happy": {"name": "1 · Happy path", "subtitle": "Alex opens PR #42 — full review, posted to GitHub", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github", "caller": "GitHub servers", "file": null, "input": {"X-Hub-Signature-256": "sha256=4b7f…", "X-GitHub-Event": "pull_request", "body_bytes": 12847, "action": "opened", "repo": "acme/payments", "pr": 42, "head_sha": "a3f1c…", "sender": "Alex"}, "output": {"sent": true}, "log": "GitHub fires webhook for PR #42", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "A developer named Alex pushes a button on github.com that says 'Open pull request'. GitHub's servers see this and immediately fire an HTTP POST at our URL with a 12 KB JSON body describing the PR. We don't see Alex — we see his POST."}, {"t": 2, "actor": "main", "fn": "FastAPI router dispatch", "caller": "uvicorn ASGI loop", "file": "backend/main.py", "input": {"path": "/webhook/github", "method": "POST"}, "output": {"handler": "webhook_receiver.router.receive_github_webhook"}, "log": "main.py routes POST /webhook/github → webhook_router", "touch": ["main"], "ring3": [], "snip": "main", "plain": "Our FastAPI app (running on Railway) receives the POST. main.py looks at the URL path /webhook/github and figures out: this belongs to webhook_receiver. It hands the request over."}, {"t": 3, "actor": "webhook", "fn": "receive_github_webhook()", "caller": "main.py FastAPI", "file": "backend/webhook_receiver/router.py:75", "input": {"headers": "X-Hub-Signature-256, X-GitHub-Event", "body_bytes": 12847}, "output": {"reads_raw_body": true}, "log": "router.py reads raw body (raw bytes are needed — JSON parsing changes whitespace and breaks HMAC)", "touch": ["webhook"], "ring3": ["security"], "snip": "router", "plain": "The handler grabs the raw bytes of the body (not the parsed JSON — important, JSON parsing changes whitespace and breaks the signature). It now has the exact bytes GitHub signed."}, {"t": 5, "actor": "webhook", "fn": "validate_github_signature()", "caller": "router.py", "file": "backend/webhook_receiver/validator.py:33", "input": {"signature": "sha256=4b7f…", "secret": "$GITHUB_WEBHOOK_SECRET (env)"}, "output": {"valid": true}, "log": "HMAC-SHA256 recomputed, hmac.compare_digest() matches → request is really from GitHub", "touch": ["webhook", "security"], "ring3": ["security"], "snip": "validator", "plain": "We recompute the HMAC-SHA256 of those bytes using our shared secret. GitHub sent us its version of the same hash in a header. They match. So this really is GitHub, not someone pretending. We use compare_digest, not ==, so a slow attacker can't time-attack us."}, {"t": 8, "actor": "webhook", "fn": "parse_webhook_payload()", "caller": "router.py", "file": "backend/webhook_receiver/parser.py:22", "input": {"event_type": "pull_request", "action": "opened"}, "output": {"WebhookEvent": {"repo": "acme/payments", "pr": 42, "head_sha": "a3f1c…", "action": "opened"}}, "log": "parser.py: action=opened ✓ (would ignore closed/labeled to save money — Ayush's call)", "touch": ["webhook"], "ring3": [], "snip": "parser", "plain": "We parse the JSON into a small typed object. We only care about action='opened' / 'synchronize' / 'reopened'. If GitHub fired this for an unrelated event (label added, comment posted), we silently return 200 — saves money and noise."}, {"t": 15, "actor": "queue", "fn": "enqueue_review_job()", "caller": "router.py", "file": "backend/job_queue/arq_worker.py:233", "input": {"workflow_id": "acme/payments:42:a3f1c", "redis_key": "idem:acme/payments:42:a3f1c"}, "output": {"claimed": true, "queue": "arq:queue"}, "log": "Redis SET NX EX 86400 succeeded — first time we see this PR. Job pushed to ARQ queue.", "touch": ["queue", "memory"], "ring3": [], "snip": "redis_idem", "plain": "We don't review here, that'd take 60 seconds and GitHub would time out. We drop a note in Redis: 'please review acme/payments PR #42'. We use SET NX EX so if GitHub retries we don't accidentally review twice. ARQ (the queue library) picks it up."}, {"t": 18, "actor": "webhook", "fn": "return 202 Accepted", "caller": "router.py", "file": "backend/webhook_receiver/router.py", "input": {}, "output": {"status": 202, "body": {"status": "queued"}}, "log": "Web side done in 18ms. GitHub is happy. main.py goes back to listening.", "touch": ["webhook", "github_in"], "ring3": [], "snip": null, "plain": "We tell GitHub: '202 Accepted, I got it.' Total time: 18 milliseconds. The web request is over. GitHub is happy."}, {"t": 200, "actor": "worker", "fn": "ARQ worker dequeues job", "caller": "arq polling loop (separate process)", "file": "backend/job_queue/arq_worker.py:83", "input": {"job": {"workflow_id": "acme/payments:42:a3f1c"}}, "output": {"job_id": "arq:job:7c1e", "retry_count": 0}, "log": "DIFFERENT process wakes up. ARQ worker pops the job from Redis.", "touch": ["worker"], "ring3": [], "snip": "worker_run", "plain": "Now switch processes. A completely different Python process (the worker) has been sitting in a loop polling Redis. It sees the new job and grabs it. The web server has nothing to do with what happens next."}, {"t": 210, "actor": "worker", "fn": "start_span('workflow') + ContextVar", "caller": "run_pr_review", "file": "backend/observability/tracing.py", "input": {"workflow_id": "acme/payments:42:a3f1c"}, "output": {"span_id": "otel-9f2a", "contextvar_set": true}, "log": "OTel span opens. ContextVar set — every log line and LLM call from here auto-tags with workflow_id.", "touch": ["worker", "observability"], "ring3": ["observability"], "snip": "tracing", "plain": "Worker opens an OpenTelemetry span and stamps a workflow_id ('acme/payments:42:a3f1c…') into a ContextVar. From now on, every log line and every LLM call inside this review will be auto-tagged with that ID. If something breaks, we can grep the entire story."}, {"t": 220, "actor": "orch", "fn": "build LangGraph StateGraph", "caller": "run_pr_review", "file": "backend/orchestrator/graph.py", "input": {"nodes": ["build_context", "fan_out_agents", "aggregate", "post_review"]}, "output": {"compiled": true, "checkpointer": "RedisSaver"}, "log": "Graph compiled. RedisSaver checkpoints state after each node — survives crashes.", "touch": ["orch"], "ring3": [], "snip": "graph", "plain": "Worker compiles the LangGraph state graph: 4 nodes (build_context, fan_out_agents, aggregate, post_review) wired in sequence. After every node, state is auto-saved to Redis. If Railway restarts, we resume from the last checkpoint instead of from scratch."}, {"t": 300, "actor": "orch", "fn": "NODE 1: build_context", "caller": "LangGraph engine", "file": "backend/orchestrator/nodes.py:120", "input": {"repo": "acme/payments", "pr": 42}, "output": {"calls": ["github.get_pr_diff", "github.get_pr_files", "retrieve_similar_code"]}, "log": "build_context starts. Will fetch the diff from GitHub, then RAG context.", "touch": ["orch"], "ring3": [], "snip": "build_ctx", "plain": "Node 1 starts. We need to know what changed in the PR before we can review it, so we're going to ask GitHub for the diff and the file list, and ask Qdrant if any old code in this repo looks similar."}, {"t": 450, "actor": "integrations", "fn": "GitHubClient.get_pr_diff()", "caller": "build_context", "file": "backend/integrations/github_client.py", "input": {"GET": "/repos/acme/payments/pulls/42", "Accept": "application/vnd.github.v3.diff"}, "output": {"status": 200, "diff_bytes": 4290, "changed_files": ["src/charge.py", "tests/test_charge.py"]}, "log": "@retryable wraps this call (3 attempts, 1s/2s/4s + jitter). CircuitBreaker is CLOSED. First try succeeds.", "touch": ["integrations", "reliability"], "ring3": ["reliability"], "snip": "retry", "plain": "GitHubClient asks GitHub: 'give me the diff for PR #42'. GitHub returns 4.3 KB of unified diff plus 'these 2 files changed: src/charge.py and tests/test_charge.py'. The call is wrapped in @retryable, so a blip would auto-retry up to 3 times with backoff."}, {"t": 2000, "actor": "memory", "fn": "embed diff + Qdrant search", "caller": "build_context", "file": "backend/memory/qdrant_client.py", "input": {"model": "BAAI/bge-small-en", "dim": 384, "top_k": 5, "collection": "code_chunks"}, "output": {"hits": 5, "avg_score": 0.81, "sample": "src/payments/refund.py:210-260"}, "log": "Vector search finds 5 related chunks in the same repo. Adds them to retrieved_context.", "touch": ["memory"], "ring3": [], "snip": "qdrant", "plain": "We embed the diff into a 384-dim vector and ask Qdrant: 'show me the 5 most similar code chunks you've ever indexed for this repo.' We get back snippets near refund.py:210-260 — they look like our diff. The agent will see those as context. If Qdrant were down we'd just send [] and keep going (soft fail)."}, {"t": 2500, "actor": "orch", "fn": "NODE 2: fan_out_agents", "caller": "LangGraph engine", "file": "backend/orchestrator/nodes.py:230", "input": {"agents": ["security", "quality", "tests", "docs"], "per_agent_timeout": "60–90s"}, "output": {"asyncio.gather": "return_exceptions=True"}, "log": "4 agents fire in PARALLEL with asyncio.gather. Per-agent timeouts — one slow agent can't block others.", "touch": ["orch", "agents"], "ring3": [], "snip": "fanout", "plain": "Node 2 starts. We have everything we need to review. Now we fan out to 4 agents in PARALLEL. Each gets its own asyncio task with its own timeout, so if one agent hangs the others still finish."}, {"t": 2510, "actor": "economics", "fn": "BudgetGuard.check_daily_budget()", "caller": "base_agent.run() (×4)", "file": "backend/economics/budget.py:38", "input": {"date": "today", "cap_usd": 50.0}, "output": {"spent": 12.4, "headroom": 37.6, "ok": true}, "log": "Each agent calls BudgetGuard before LLM. $12.40 spent today, $50 cap → all 4 cleared.", "touch": ["agents", "economics"], "ring3": ["economics"], "snip": "budget", "plain": "Before any agent calls the LLM, BudgetGuard checks: how much have we spent today? $12.40. The cap is $50. We have $37.60 left. All four agents get the green light to proceed."}, {"t": 3000, "actor": "agents", "fn": "4× base_agent.run() in parallel", "caller": "fan_out_agents", "file": "backend/agents/base_agent.py:240", "input": {"diff": "4290B truncated→3500B", "prompts": "prompts/{security,quality,tests,docs}.py", "model_routing": {"security": "sonnet", "quality": "sonnet", "tests": "sonnet", "docs": "haiku"}}, "output": {"in_flight": 4, "tools": ["report_finding", "request_file_content"]}, "log": "4 LLM calls fly. tracing.py wraps each as a child span. cost_tracker logs $/tokens after.", "touch": ["agents", "prompts", "tools", "llm", "observability"], "ring3": ["observability", "economics"], "snip": "agent_run", "plain": "All four agents run at once. Each loads its prompt (security.py / quality.py / tests.py / docs.py), picks its model (security and quality use Sonnet; docs uses cheap Haiku), and hits the LLM. tracing.py wraps each call in a child span. cost_tracker logs $/tokens after each call returns."}, {"t": 58000, "actor": "agents", "fn": "agents return findings", "caller": "fan_out_agents", "file": "backend/agents/base_agent.py", "input": {}, "output": {"security": {"findings": 1, "conf": 0.82, "verdict": "REQUEST_CHANGES"}, "quality": {"findings": 2, "conf": 0.74, "verdict": "COMMENT"}, "tests": {"findings": 1, "conf": 0.9, "verdict": "REQUEST_CHANGES"}, "docs": {"findings": 0, "conf": 0.95, "verdict": "APPROVE"}, "tokens_total": 18420, "cost_usd": 0.063}, "log": "All 4 agents back. Total: 4 findings, 18.4k tokens, $0.063. ~55s parallel wall-time.", "touch": ["agents"], "ring3": ["economics", "observability"], "snip": null, "plain": "All four agents come back. Security found 1 issue and wants changes. Quality found 2 minor things. Tests wants more coverage. Docs is happy. Total: 4 findings, 18,400 tokens, 6.3 cents, ~55 seconds wall-time (one agent was the long pole; the others finished earlier and waited)."}, {"t": 62000, "actor": "aggregate", "fn": "NODE 3: aggregate_results", "caller": "LangGraph engine", "file": "backend/orchestrator/nodes.py:480", "input": {"results": 4, "successful": 4, "crit_count": 0, "overall_conf": 0.85}, "output": {"deduped": 4, "conflict_detected": true, "partial_review": false, "needs_hitl": false}, "log": "Dedupe findings. APPROVE vs REQUEST_CHANGES = conflict (normal — domain experts disagree).", "touch": ["aggregate"], "ring3": [], "snip": "aggregate", "plain": "Node 3 starts. Aggregator deduplicates findings, computes confidence-weighted overall score (0.85), counts CRITICAL findings (0). Some agents disagree (APPROVE vs REQUEST_CHANGES) — that's normal, real engineers disagree too."}, {"t": 62100, "actor": "hitl", "fn": "should_escalate()", "caller": "aggregate_results", "file": "backend/hitl/escalation.py:60", "input": {"security_failed": false, "critical_count": 0, "overall_confidence": 0.85, "successful_agents": 4}, "output": {"escalate": false, "reason": "all_rules_passed"}, "log": "0 CRITICAL findings, conf 0.85, 4/4 succeeded → NOT escalated. Auto-post.", "touch": ["hitl"], "ring3": ["hitl"], "snip": "escalation", "plain": "Aggregator asks hitl/escalation.py: 'should a human look at this first?' Rules: security didn't fail, 0 CRITICALs, confidence 0.85 > 0.40, all 4 agents succeeded. → No escalation. Auto-post."}, {"t": 62500, "actor": "db", "fn": "repository.save_review()", "caller": "aggregate_results", "file": "backend/database/repository.py", "input": {"PRReviewRecord": {"workflow_id": "acme/payments:42:a3f1c", "findings": 4, "cost_usd": 0.063}}, "output": {"row_id": 1042, "github_review_id": null, "jsonb_size": "2.1KB"}, "log": "Postgres INSERT into pr_reviews. JSONB column for findings list. github_review_id is BigInt.", "touch": ["db"], "ring3": [], "snip": "db_save", "plain": "We save the full review record to Postgres before posting — so even if the GitHub call fails, we have receipts of what we decided. JSONB column stores the findings as a list."}, {"t": 63000, "actor": "integrations", "fn": "post_pr_review()", "caller": "post_review node", "file": "backend/integrations/github_client.py", "input": {"POST": "/repos/acme/payments/pulls/42/reviews", "event": "COMMENT", "comments": 4}, "output": {"status": 200, "review_id": 2345678901, "posted": true}, "log": "Markdown summary + 4 inline comments posted on PR #42. review_id needs BigInt (GitHub broke 2^31 in 2024).", "touch": ["integrations", "github_out"], "ring3": ["reliability"], "snip": "post_pr", "plain": "Node 4. integrations/github_client.py is the only module allowed to talk to GitHub. It formats the findings as Markdown, wraps inline comments, POSTs to /repos/acme/payments/pulls/42/reviews. GitHub returns the new review_id (a BigInt — their IDs blew past 32 bits in 2024)."}, {"t": 63200, "actor": "worker", "fn": "workflow_complete", "caller": "run_pr_review", "file": "backend/observability/tracing.py", "input": {}, "output": {"workflow_id": "acme/payments:42:a3f1c", "cost_usd": 0.063, "latency_ms": 63200, "findings": 4}, "log": "OTel span closes. Final log: workflow_complete | cost=$0.063 latency=63.2s findings=4. Worker idles.", "touch": ["worker", "observability"], "ring3": ["observability"], "snip": null, "plain": "OpenTelemetry span closes. Final log line: workflow_complete | cost=$0.063 latency=63.2s findings=4. Worker goes back to polling. Alex sees the review on his PR a minute after he opened it."}], "intro": {"scenario_intro": {"actor": "Alex", "repo": "acme/payments", "pr_number": 42, "title": "fix: charge gets double-applied when retry fires before commit", "branch": "alex/fix-double-charge", "files_changed": ["src/charge.py", "tests/test_charge.py"], "diff_excerpt": "diff --git a/src/charge.py b/src/charge.py\n@@ -42,7 +42,11 @@ def charge(amount, idempotency_key):\n-    db.execute('INSERT INTO charges …', amount)\n-    payment_provider.charge(amount)\n+    if db.fetch_one('SELECT 1 FROM charges WHERE key=?', idempotency_key):\n+        return  # already charged — don't double up\n+    payment_provider.charge(amount)\n+    db.execute('INSERT INTO charges (key, amount) VALUES (?, ?)',\n+               idempotency_key, amount)\n"}, "webhook_payload": {"action": "opened", "number": 42, "pull_request": {"id": 1429876543, "number": 42, "title": "fix: charge gets double-applied when retry fires before commit", "user": {"login": "alex-okafor"}, "head": {"ref": "alex/fix-double-charge", "sha": "a3f1c0e2b8…"}, "base": {"ref": "main", "sha": "9d2e7…"}, "body": "Idempotency key was checked AFTER the charge call. Moves the check before."}, "repository": {"full_name": "acme/payments", "private": true}, "sender": {"login": "alex-okafor"}}, "headers": {"X-GitHub-Event": "pull_request", "X-GitHub-Delivery": "8b1d4f7a-5e90-4c33-a42c-41f0…", "X-Hub-Signature-256": "sha256=4b7f0e2c81…", "User-Agent": "GitHub-Hookshot/abc123", "Content-Type": "application/json"}}}, "duplicate": {"name": "2 · Duplicate webhook", "subtitle": "GitHub retries — idempotency key in Redis blocks it", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github (RETRY)", "input": {"X-GitHub-Delivery": "abc-retry-2", "action": "opened", "pr": 42, "head_sha": "a3f1c…"}, "output": {}, "caller": "GitHub retry policy", "file": null, "log": "GitHub didn't see our 202 fast enough — fires the SAME webhook again.", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "GitHub didn't see our 202 fast enough (network glitch, our server was busy, whatever). GitHub's webhook policy: if no 2xx in a few seconds, retry. So they fire the EXACT SAME webhook again with a different X-GitHub-Delivery ID but the same payload."}, {"t": 3, "actor": "webhook", "fn": "receive_github_webhook → validator → parser", "input": {"sig": "valid", "action": "opened"}, "output": {"event": "WebhookEvent OK"}, "caller": "main", "file": "backend/webhook_receiver/router.py", "log": "HMAC valid, payload parsed — same as before. We don't know yet it's a duplicate.", "touch": ["webhook"], "ring3": ["security"], "snip": "router", "plain": "Same path as before — main.py routes to webhook_receiver, validator passes (signature is correct, it's still GitHub), parser succeeds. We don't know yet that this is a duplicate."}, {"t": 12, "actor": "queue", "fn": "enqueue_review_job → idempotency check", "input": {"redis_key": "idem:acme/payments:42:a3f1c"}, "output": {"claimed": false, "existing_ttl": 86397}, "caller": "router.py", "file": "backend/job_queue/arq_worker.py:233", "log": "Redis SET NX returns False — key already exists. This is a duplicate.", "touch": ["queue", "memory"], "ring3": [], "snip": "redis_idem", "plain": "Now we try to claim the job in Redis: SET NX 'idem:acme/payments:42:a3f1c'. NX means 'only set if it doesn't exist'. It DOES exist — we set it 15 seconds ago on the first webhook. Redis returns False."}, {"t": 13, "actor": "queue", "fn": "raise DuplicateWebhookError", "input": {}, "output": {"error": "DuplicateWebhookError"}, "caller": "enqueue_review_job", "file": "backend/job_queue/arq_worker.py", "log": "Caller catches it and returns 200 'already_queued'. No work done. No LLM cost.", "touch": ["queue"], "ring3": [], "snip": null, "plain": "Code says: if the claim fails, raise DuplicateWebhookError. The router catches it."}, {"t": 15, "actor": "webhook", "fn": "return 200 'already_queued'", "input": {}, "output": {"status": 200, "body": {"status": "already_queued"}}, "caller": "router.py", "file": "backend/webhook_receiver/router.py", "log": "Total time: 15ms. Cost: $0. THIS is why memory/redis_client.py exists.", "touch": ["webhook", "github_in"], "ring3": [], "snip": null, "plain": "Router returns 200 'already_queued'. No work happens. No LLM calls. No money spent. The whole purpose of memory/redis_client.py is right here — one line of Redis saved us $0.06 and a duplicate review on the PR."}], "intro": {"setup": "Same PR as the happy path (Alex, PR #42 in acme/payments). Then GitHub's webhook delivery system has a hiccup, doesn't see our 202 fast enough, and fires the SAME webhook a second time. Watch the second one die in Redis in 15 ms instead of running another full review."}}, "bad_sig": {"name": "3 · Bad signature", "subtitle": "Attacker POSTs without HMAC — 401 at the door", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github (attacker)", "input": {"X-Hub-Signature-256": "sha256=00000…", "body": "<malicious>"}, "output": {}, "caller": "unknown sender", "file": null, "log": "Someone POSTs to our public webhook URL pretending to be GitHub.", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "Some random script on the internet found our webhook URL (it's public, it has to be — GitHub needs to reach it). It POSTs malicious data with a fake signature, hoping we'll process it."}, {"t": 2, "actor": "main", "fn": "FastAPI dispatches → webhook router", "input": {"path": "/webhook/github"}, "output": {"handler": "receive_github_webhook"}, "caller": "uvicorn", "file": "backend/main.py", "log": "main.py routes the request — it doesn't validate, that's the receiver's job.", "touch": ["main"], "ring3": [], "snip": "main", "plain": "main.py doesn't validate. It just routes. POST /webhook/github → webhook_receiver.router. The bouncer is one layer deeper."}, {"t": 4, "actor": "webhook", "fn": "validate_github_signature()", "input": {"signature": "sha256=00000…", "secret": "$GITHUB_WEBHOOK_SECRET"}, "output": {"expected": "sha256=4b7f…", "got": "sha256=00000…", "match": false}, "caller": "router.py", "file": "backend/webhook_receiver/validator.py:33", "log": "HMAC recomputed. hmac.compare_digest() returns False. Constant-time compare — defeats timing attacks.", "touch": ["webhook", "security"], "ring3": ["security"], "snip": "validator", "plain": "validator.py recomputes HMAC-SHA256(our secret, the body bytes). Our hash is sha256=4b7f… The attacker sent sha256=00000… They're different. compare_digest returns False — and importantly, it took the same amount of time it would have if every byte were correct (no timing attack)."}, {"t": 5, "actor": "webhook", "fn": "raise WebhookValidationError", "input": {}, "output": {"error": "WebhookValidationError: Bad signature"}, "caller": "validator.py", "file": "backend/webhook_receiver/router.py", "log": "Router catches the error and returns 401 Unauthorized. Flow ends here.", "touch": ["webhook"], "ring3": ["security"], "snip": null, "is_error": true, "plain": "validator.py raises WebhookValidationError. The router catches the error."}, {"t": 6, "actor": "webhook", "fn": "return 401", "input": {}, "output": {"status": 401, "body": {"detail": "Invalid signature"}}, "caller": "router.py", "file": "backend/webhook_receiver/router.py", "log": "6ms. No queue, no worker, no LLM. validator.py is the front door — it stays shut.", "touch": ["webhook", "github_in"], "ring3": ["security"], "snip": null, "plain": "We return 401 Unauthorized. Took 6 ms. Nothing was queued. No worker woke up. No LLM was called. Cost: $0. The front door stayed shut."}], "intro": {"setup": "An unknown POST hits our webhook URL. The body is junk, the signature is made up. Our URL is public — this is what every public URL gets. Watch the request die at validator.py in 6 ms."}}, "hitl": {"name": "4 · High-risk PR (HITL)", "subtitle": "3+ CRITICAL findings — escalates to human queue", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github", "input": {"action": "opened", "pr": 71, "repo": "acme/payments", "files_changed": 18, "diff_bytes": 42100, "sender": "Hunter"}, "output": {}, "caller": "GitHub", "file": null, "log": "Big PR — 18 files, 42KB diff. Touches auth/* and billing/*.", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "A different developer (Hunter) opens a much bigger PR — 18 files, 42 KB of diff, touching auth/* and billing/*. Same webhook flow as the happy path begins."}, {"t": 18, "actor": "queue", "fn": "enqueue → 202", "input": {"workflow_id": "acme/payments:71:b2e7f"}, "output": {"queued": true}, "caller": "router", "file": "backend/job_queue/arq_worker.py", "log": "Same fast path as happy. Worker will pick it up.", "touch": ["queue"], "ring3": [], "snip": "redis_idem", "plain": "Validated, parsed, queued, 202 returned in ~18ms. So far identical to the happy case."}, {"t": 2500, "actor": "orch", "fn": "build_context done, fan_out_agents starts", "input": {"diff": "42KB", "retrieved_context": "5 chunks"}, "output": {}, "caller": "engine", "file": "backend/orchestrator/nodes.py", "log": "Diff is large. Each agent will truncate to fit its context budget.", "touch": ["orch", "memory", "agents"], "ring3": [], "snip": "build_ctx", "plain": "Worker picks up the job, build_context fetches the (large) diff and RAG hits. Each agent will have to truncate the diff to fit its context window. fan_out_agents starts."}, {"t": 58000, "actor": "agents", "fn": "agents return — many CRITICAL", "input": {}, "output": {"security": {"findings": 3, "conf": 0.78, "verdict": "CRITICAL_BLOCK"}, "quality": {"findings": 4, "conf": 0.71, "verdict": "CRITICAL_BLOCK"}, "tests": {"findings": 2, "conf": 0.65, "verdict": "CRITICAL_BLOCK"}, "docs": {"findings": 1, "conf": 0.85, "verdict": "COMMENT"}, "cost_usd": 0.18}, "caller": "fan_out_agents", "file": "backend/agents/base_agent.py", "log": "3 of 4 agents say CRITICAL_BLOCK. This is the safety threshold case.", "touch": ["agents"], "ring3": ["economics", "observability"], "snip": null, "plain": "All four agents come back, but the picture is bad. Security found 3 vulnerabilities and votes CRITICAL_BLOCK. Quality found 4 serious bugs, also CRITICAL_BLOCK. Tests found 2 critical gaps, also CRITICAL_BLOCK. Only docs is calm. 18 cents in spend."}, {"t": 62000, "actor": "aggregate", "fn": "aggregate_results", "input": {"crit_count": 3, "overall_conf": 0.74}, "output": {"needs_hitl": true}, "caller": "engine", "file": "backend/orchestrator/nodes.py:480", "log": "Aggregator counts 3+ CRITICAL → flips needs_hitl to True.", "touch": ["aggregate"], "ring3": [], "snip": "aggregate", "plain": "Aggregator counts: 3 of 4 agents say CRITICAL. This is exactly what hitl/escalation.py's safety threshold is for."}, {"t": 62100, "actor": "hitl", "fn": "should_escalate()", "input": {"critical_count": 3, "overall_confidence": 0.74, "successful_agents": 4}, "output": {"escalate": true, "reason": "safety_threshold"}, "caller": "aggregate_results", "file": "backend/hitl/escalation.py", "log": "Rule 2 fires: 3+ CRITICAL → ESCALATE. Auto-post is BLOCKED.", "touch": ["hitl"], "ring3": ["hitl"], "snip": "escalation", "is_warn": true, "plain": "Rule 2 fires: 'critical_count >= 3 → escalate to human.' Auto-posting is BLOCKED. We don't trust an agent that's screaming this loudly to also pick the right wording on a PR comment."}, {"t": 62300, "actor": "hitl", "fn": "queue.enqueue_for_human()", "input": {"workflow_id": "acme/payments:71:b2e7f", "reason": "safety_threshold"}, "output": {"redis_zset": "hitl:pending", "position": 3}, "caller": "aggregate_results", "file": "backend/hitl/queue.py", "log": "Findings + reason stashed in Redis. Human dashboard polls /api/v1/hitl/pending.", "touch": ["hitl", "memory"], "ring3": ["hitl"], "snip": "hitl_q", "plain": "Instead of GitHub, the findings go into a Redis sorted set ('hitl:pending') keyed by timestamp. A human reviewer's dashboard polls /api/v1/hitl/pending and picks it up. Hunter's PR will get a human-edited review, not an agent-edited one."}, {"t": 62500, "actor": "db", "fn": "save_review (status=needs_review)", "input": {}, "output": {"row_id": 1043, "status": "needs_review"}, "caller": "engine", "file": "backend/database/repository.py", "log": "DB row saved with HITL status. NO call to GitHub. Human will decide.", "touch": ["db"], "ring3": [], "snip": "db_save", "plain": "Postgres still gets the full row, with status='needs_review'. Audit trail intact."}, {"t": 62600, "actor": "worker", "fn": "workflow_complete (escalated)", "input": {}, "output": {"posted": false, "escalated": true, "latency_ms": 62600}, "caller": "run_pr_review", "file": "backend/observability/tracing.py", "log": "Workflow ends. integrations/github_client.post_pr_review was NEVER called.", "touch": ["worker", "observability"], "ring3": ["observability", "hitl"], "snip": null, "plain": "Workflow ends. integrations/github_client.post_pr_review was NEVER called for this PR. The agent went silent on GitHub, deliberately."}], "intro": {"setup": "A different developer (Hunter) opens an 18-file PR touching auth/ and billing/. Webhook flow is identical to happy path. The difference shows up after fan_out_agents: 3 of 4 agents return CRITICAL_BLOCK. Watch hitl/escalation.py refuse to auto-post and send the review to a human queue instead of GitHub."}}, "gh_down": {"name": "5 · GitHub API down", "subtitle": "Retries burn, circuit breaker opens, fail fast", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github", "input": {"pr": 99}, "output": {}, "caller": "GitHub", "file": null, "log": "Normal webhook. Validated, queued, picked up.", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "Webhook arrives normally — GitHub is fine on the inbound side. We accept it, queue it, the worker picks it up."}, {"t": 300, "actor": "orch", "fn": "build_context → get_pr_diff()", "input": {"GET": "/repos/acme/payments/pulls/99"}, "output": {}, "caller": "engine", "file": "backend/orchestrator/nodes.py", "log": "build_context calls GitHubClient. GitHub is having a bad day.", "touch": ["orch", "integrations"], "ring3": [], "snip": "build_ctx", "plain": "Worker starts build_context, which needs to fetch the diff. It calls GitHubClient.get_pr_diff. But GitHub's API is having a bad afternoon."}, {"t": 350, "actor": "integrations", "fn": "GitHub responds 503", "input": {}, "output": {"status": 503, "body": "Service Unavailable"}, "caller": "httpx", "file": "backend/integrations/github_client.py", "log": "Attempt 1: 503. @retryable will sleep ~1s + jitter and try again.", "touch": ["integrations", "reliability"], "ring3": ["reliability"], "snip": "retry", "is_warn": true, "plain": "First request comes back 503 Service Unavailable. The @retryable decorator catches it (503 is in the retryable list), sleeps about 1 second + jitter, and tries again."}, {"t": 1450, "actor": "integrations", "fn": "retry attempt 2", "input": {}, "output": {"status": 503}, "caller": "@retryable", "file": "backend/reliability/retry.py", "log": "Attempt 2: still 503. Sleep ~2s.", "touch": ["integrations", "reliability"], "ring3": ["reliability"], "snip": "retry", "is_warn": true, "plain": "Second request: still 503. Sleep about 2 seconds."}, {"t": 3500, "actor": "integrations", "fn": "retry attempt 3", "input": {}, "output": {"status": 503}, "caller": "@retryable", "file": "backend/reliability/retry.py", "log": "Attempt 3: 503. Out of retries — raise GitHubAPIError.", "touch": ["integrations", "reliability"], "ring3": ["reliability"], "snip": "retry", "is_error": true, "plain": "Third request: still 503. We're out of retries. The decorator gives up and raises GitHubAPIError."}, {"t": 3510, "actor": "reliability", "fn": "CircuitBreaker._record_failure × 5", "input": {"breaker": "github", "failures": 5, "threshold": 5}, "output": {"state": "OPEN", "cooldown_s": 60}, "caller": "github_client", "file": "backend/reliability/circuit_breaker.py", "log": "5 consecutive failures across recent calls — breaker trips OPEN. Next 60s: fail fast.", "touch": ["reliability"], "ring3": ["reliability"], "snip": "breaker", "is_error": true, "plain": "This same call has now failed 5 times across recent workflows. The CircuitBreaker for the 'github' dependency counts 5 consecutive failures, hits its threshold, and trips OPEN. For the next 60 seconds, every other code path that tries to call GitHub will fail-fast in 0 ms — no waiting, no retries. This protects us from a crashing thundering herd."}, {"t": 3600, "actor": "worker", "fn": "workflow fails", "input": {}, "output": {"status": "failed", "error": "GitHubAPIError"}, "caller": "run_pr_review", "file": "backend/job_queue/arq_worker.py", "log": "Worker raises → ARQ marks job failed. ARQ retry will requeue. But the next pull will hit OPEN breaker and fail in 0ms — saves $.", "touch": ["worker"], "ring3": ["reliability", "observability"], "snip": "worker_run", "is_error": true, "plain": "This workflow raises. ARQ marks the job failed and will retry the whole job later. But — and this is the point — when the retry fires while the breaker is still OPEN, it'll fail in 0 ms instead of 9 seconds. We save time and money during the outage."}], "intro": {"setup": "Normal PR webhook. The setup is identical to happy path. The twist is GitHub's API is returning 503s. Watch retry.py back off three times, then circuit_breaker.py trip OPEN so the next call fails in 0 ms instead of 9 seconds."}}, "budget": {"name": "6 · Budget exceeded", "subtitle": "Daily cap hit — agents skip LLM, route to HITL", "events": [{"t": 0, "actor": "github_in", "fn": "POST /webhook/github", "input": {"pr": 120}, "output": {}, "caller": "GitHub", "file": null, "log": "Normal webhook on a busy day — daily spend is already at the cap.", "touch": ["github_in"], "ring3": [], "snip": null, "plain": "Webhook arrives on a busy day. Earlier reviews already burned through most of the daily LLM budget. Validation, queue, 202 — same as ever."}, {"t": 2500, "actor": "orch", "fn": "fan_out_agents starts", "input": {"agents": 4}, "output": {}, "caller": "engine", "file": "backend/orchestrator/nodes.py", "log": "All 4 agents start. Each will hit the budget check FIRST.", "touch": ["orch", "agents"], "ring3": [], "snip": "fanout", "plain": "Worker picks up the job, build_context succeeds (build_context only hits GitHub and Qdrant, neither of which costs us LLM dollars). fan_out_agents fires four agents."}, {"t": 2510, "actor": "economics", "fn": "BudgetGuard.check_daily_budget()", "input": {"date": "today", "cap_usd": 50.0}, "output": {"spent": 50.2, "headroom": -0.2, "exception": "BudgetExceededError"}, "caller": "base_agent.run() (×4)", "file": "backend/economics/budget.py:38", "log": "$50.20 already spent — BudgetGuard raises. Each agent catches it.", "touch": ["economics", "agents"], "ring3": ["economics"], "snip": "budget", "is_warn": true, "plain": "Each agent's first line of code is BudgetGuard.check_daily_budget(). It queries Postgres: today we've spent $50.20. The cap is $50. We're already over. BudgetGuard raises BudgetExceededError."}, {"t": 2520, "actor": "agents", "fn": "return degraded AgentOutput", "input": {}, "output": {"all_4": {"findings": [], "confidence": 0.3, "error": "daily_budget_exceeded", "verdict": "CRITICAL_BLOCK"}}, "caller": "base_agent", "file": "backend/agents/base_agent.py:311", "log": "NO LLM calls made. Each agent returns confidence=0.3 with empty findings.", "touch": ["agents"], "ring3": ["economics"], "snip": "agent_run", "is_warn": true, "plain": "Each agent CATCHES the exception (this is the clever part) and returns a degraded result: empty findings, confidence 0.3, error_message='daily_budget_exceeded'. No LLM is called. No tokens are billed."}, {"t": 3000, "actor": "aggregate", "fn": "aggregate_results", "input": {"overall_conf": 0.3, "successful": 4}, "output": {"needs_hitl": true}, "caller": "engine", "file": "backend/orchestrator/nodes.py", "log": "Aggregator sees overall_conf=0.30 < 0.40 → flag HITL.", "touch": ["aggregate"], "ring3": [], "snip": "aggregate", "plain": "Aggregator collects all 4 degraded results. Overall confidence is 0.30 — below the 0.40 threshold."}, {"t": 3100, "actor": "hitl", "fn": "should_escalate → low_confidence", "input": {"overall_confidence": 0.3}, "output": {"escalate": true, "reason": "low_confidence"}, "caller": "aggregator", "file": "backend/hitl/escalation.py", "log": "Rule 3 fires. Budget overrun naturally routes through HITL — no extra plumbing.", "touch": ["hitl"], "ring3": ["hitl"], "snip": "escalation", "plain": "hitl/escalation.py: low confidence → escalate. The budget overrun naturally re-routes the review through the human queue — no separate plumbing needed for this case. That's the design payoff."}, {"t": 3200, "actor": "hitl", "fn": "queue.enqueue_for_human()", "input": {"reason": "daily_budget_exceeded"}, "output": {"queued": true}, "caller": "aggregator", "file": "backend/hitl/queue.py", "log": "Human will see this PR with reason daily_budget_exceeded. Resume tomorrow when budget resets.", "touch": ["hitl", "memory"], "ring3": ["hitl"], "snip": "hitl_q", "plain": "Findings (empty list + reason='daily_budget_exceeded') get queued in Redis for human review. The human will probably resume tomorrow when the budget resets."}, {"t": 3300, "actor": "worker", "fn": "workflow_complete (cost=0)", "input": {}, "output": {"cost_usd": 0.0, "findings": 0, "latency_ms": 3300}, "caller": "run_pr_review", "file": "backend/observability/tracing.py", "log": "3.3s, $0 spent. Budget cap saved the day. economics/ touched the flow without any agent caring.", "touch": ["worker", "observability"], "ring3": ["economics", "observability"], "snip": null, "plain": "Workflow ends in 3.3 seconds. Cost: zero dollars. economics/ touched the entire flow without any agent file knowing economics existed."}], "intro": {"setup": "Normal PR webhook on a busy day. Earlier traffic already pushed today's LLM spend to $50.20 (cap is $50). Watch BudgetGuard raise BEFORE any LLM call, all 4 agents return degraded results, and aggregator route the whole review to HITL — no extra plumbing, by design."}}};
+const BOX_DOCS = {"github_in": ["GitHub", "Where the work comes from. Every time a developer opens or updates a Pull Request on GitHub, GitHub fires an HTTP POST at our URL with a JSON body describing what changed. That POST is the only way the system gets started."], "main": ["main.py — the front door", "FastAPI app. Boots when the server starts. Its only job is to listen on port 8000 and route each incoming request to the right handler. It doesn't think — it dispatches. POST /webhook/github → goes to webhook_receiver."], "webhook": ["webhook_receiver/ — the bouncer", "Three small files. router.py receives the request. validator.py checks the HMAC signature so randos can't trigger us. parser.py turns GitHub's giant JSON into a small typed object we care about. If anything's wrong, we 401 here and nothing else runs."], "queue": ["job_queue/ — the to-do list", "We don't review the PR inside the webhook handler. That'd be slow and GitHub would time out. Instead we drop a tiny 'please review PR #42' note into Redis (using ARQ — a Python job queue library) and immediately return 202. The actual review happens later, in a different process."], "worker": ["ARQ worker — the doer", "A separate Python process running on Railway. It sits in a loop watching Redis. When a job appears, it picks it up and runs the LangGraph workflow. Decoupled from the web server so a slow review never blocks the API."], "orch": ["orchestrator/ — the conductor", "Built on LangGraph. Defines the review as a graph: build_context → fan_out_agents → aggregate → post_review. After each step, state is checkpointed to Redis so a crash mid-review can resume instead of starting over."], "memory": ["memory/ — the brain's two halves", "Redis = short-term memory. Idempotency keys, job queue, LangGraph checkpoints, HITL queue. Qdrant = long-term memory. We embed the diff and search a vector store of past code so the agent gets relevant context. Both fail soft — if Qdrant is down the review still runs, just without RAG."], "agents": ["agents/ — the specialists", "Four LLM agents that look at the same diff from four angles. Security checks for vulnerabilities. Quality checks for bugs and code smell. Tests checks coverage. Docs checks naming and comments. They run in PARALLEL with asyncio.gather, so wall time = slowest agent, not sum."], "prompts": ["prompts/ — what we tell the LLM", "One file per agent type. Plain Python strings. Versioned in git so we can A/B test prompt changes. The prompt is the only thing that makes a security agent different from a quality agent — same code, different system message."], "tools": ["tools/ — what the LLM can do back", "Tool definitions the agent gives the LLM. report_finding(severity, file, line, msg) and request_file_content(path). The LLM doesn't write to GitHub directly — it calls our tools, we collect them, we decide what to do."], "llm": ["LLM (Anthropic / OpenAI)", "The actual model call. We send {system, user, tools}, we get back text + tool calls + token counts. Wrapped in retry + circuit breaker + cost tracking. Cheapest agent (docs) runs Haiku; serious agents (security, quality) run Sonnet."], "aggregate": ["aggregate node — the editor", "All four agents come back with findings. This node deduplicates them, weights confidence, decides if there's a CRITICAL_BLOCK pile-on, and asks hitl/escalation.py whether a human should look first."], "db": ["database/ — the receipts", "Postgres via SQLAlchemy. Stores every review: workflow_id, findings (JSONB), cost, latency, verdict. github_review_id is BigInt — GitHub's IDs broke 32-bit in 2024 and we got bit before fixing it."], "integrations": ["integrations/github_client.py — the only mouth", "Wrapper around the GitHub REST API. Only file allowed to talk to GitHub. Has timeouts, retries, rate-limit handling, and uses the BigInt review_id. If GitHub is the only thing changing, only this file changes."], "github_out": ["Posted PR review", "The end. Markdown summary + N inline comments appear on the PR within ~60s of the developer pressing 'Open Pull Request'."], "observability": ["observability/ — the black box recorder", "OpenTelemetry tracing + structured logs. ContextVar for workflow_id so every log line in a review is tagged with the same id — you can grep one PR's whole story out of the logs."], "economics": ["economics/ — the meter", "Tracks $/tokens per agent per workflow in Postgres. BudgetGuard.check_daily_budget() runs before every LLM call; if today's spend ≥ $50, raise BudgetExceededError so we don't burn $10k overnight on a runaway loop."], "reliability": ["reliability/ — the seatbelts", "retry.py — exponential backoff with jitter for transient failures. circuit_breaker.py — CLOSED/OPEN/HALF_OPEN per dependency, so a flaky GitHub doesn't take everything else down with it."], "security": ["security/ — the locks", "HMAC validation, secrets handling, JWT keys for the dashboard, rate limits on user endpoints. The validator.py we used in step 1 lives here philosophically."], "hitl": ["hitl/ — the human escape hatch", "When the agent isn't confident enough to auto-post (3+ CRITICAL, low confidence, security agent failed, or only 1 agent succeeded), the review goes here instead of GitHub. Humans review on a dashboard and approve or edit before it lands on the PR."], "evaluation": ["evaluation/ — the grades", "Offline. Runs in CI on a dataset of PRs with known good/bad outcomes. Catches prompt regressions before they ship. Doesn't touch live traffic."], "auth": ["auth/ — who's allowed in", "JWT issuer + RBAC. Used by the dashboard endpoints (humans logging in to review HITL queue). Webhook receiver is HMAC, not JWT — different threat model."]};
+const BOXES = [{"id": "github_in", "label": "GitHub", "ring": "ext", "x": 40, "y": 60, "w": 110, "h": 42}, {"id": "main", "label": "main.py (FastAPI)", "ring": 2, "x": 175, "y": 60, "w": 150, "h": 42}, {"id": "webhook", "label": "webhook_receiver/", "ring": 2, "x": 350, "y": 60, "w": 160, "h": 42}, {"id": "queue", "label": "job_queue/ (Redis)", "ring": 2, "x": 535, "y": 60, "w": 160, "h": 42}, {"id": "worker", "label": "ARQ worker", "ring": 2, "x": 720, "y": 60, "w": 140, "h": 42}, {"id": "orch", "label": "orchestrator/", "ring": 2, "x": 350, "y": 150, "w": 160, "h": 42}, {"id": "memory", "label": "memory/ (Qdrant+Redis)", "ring": 2, "x": 535, "y": 150, "w": 180, "h": 42}, {"id": "agents", "label": "agents/ \u00d74 parallel", "ring": 2, "x": 350, "y": 230, "w": 160, "h": 56}, {"id": "prompts", "label": "prompts/", "ring": 1, "x": 175, "y": 230, "w": 120, "h": 42}, {"id": "tools", "label": "tools/", "ring": 1, "x": 175, "y": 286, "w": 120, "h": 42}, {"id": "llm", "label": "LLM (Anthropic/OAI)", "ring": "ext", "x": 535, "y": 230, "w": 160, "h": 56}, {"id": "aggregate", "label": "aggregate node", "ring": 2, "x": 350, "y": 320, "w": 160, "h": 42}, {"id": "db", "label": "database/ (Postgres)", "ring": 2, "x": 535, "y": 320, "w": 160, "h": 42}, {"id": "integrations", "label": "integrations/github", "ring": 2, "x": 720, "y": 320, "w": 160, "h": 42}, {"id": "github_out", "label": "GitHub PR comment", "ring": "ext", "x": 900, "y": 320, "w": 140, "h": 42}, {"id": "observability", "label": "observability/", "ring": 3, "x": 40, "y": 410, "w": 150, "h": 36}, {"id": "economics", "label": "economics/", "ring": 3, "x": 200, "y": 410, "w": 120, "h": 36}, {"id": "reliability", "label": "reliability/", "ring": 3, "x": 330, "y": 410, "w": 130, "h": 36}, {"id": "security", "label": "security/", "ring": 3, "x": 470, "y": 410, "w": 110, "h": 36}, {"id": "hitl", "label": "hitl/", "ring": 3, "x": 590, "y": 410, "w": 90, "h": 36}, {"id": "evaluation", "label": "evaluation/ (CI only)", "ring": 3, "x": 690, "y": 410, "w": 160, "h": 36}, {"id": "auth", "label": "auth/ (JWT, RBAC)", "ring": 3, "x": 860, "y": 410, "w": 140, "h": 36}];
+const EDGES = [["github_in", "main"], ["main", "webhook"], ["webhook", "queue"], ["queue", "worker"], ["worker", "orch"], ["orch", "memory"], ["orch", "agents"], ["agents", "prompts"], ["agents", "tools"], ["agents", "llm"], ["agents", "aggregate"], ["aggregate", "db"], ["aggregate", "integrations"], ["integrations", "github_out"]];
+
+const $ = s=>document.querySelector(s);
+const $$ = s=>document.querySelectorAll(s);
+
+// --- DOM scaffold -----------------------------------------------------------
+const scenSel = $('#scen');
+Object.entries(SCENARIOS).forEach(([k,v])=>{
+  const o = document.createElement('option');
+  o.value = k; o.textContent = v.name; scenSel.appendChild(o);
+});
+
+let state = { key:'happy', t:0, playing:false, lastFrame:0, evIdx:-1 };
+
+function loadScenario(key){
+  state.key = key;
+  state.t = 0; state.evIdx = -1; state.playing = false;
+  $('#play').textContent = '▶ Play';
+  $('#scenSub').textContent = SCENARIOS[key].subtitle;
+  scenSel.value = key;
+  buildTimeline();
+  buildLog();
+  buildTree();
+  resetDiagram();
+  buildIntro();
+  showCard('intro');
+  render();
+}
+
+function curScen(){ return SCENARIOS[state.key]; }
+function curEvents(){ return curScen().events; }
+function totalT(){ return Math.max(...curEvents().map(e=>e.t)) + 800; }
+
+// --- Timeline ---------------------------------------------------------------
+function buildTimeline(){
+  const track = $('#track'); track.innerHTML = '';
+  const total = totalT();
+  // major ticks at log-ish intervals
+  const ticks = [0,10,100,1000,10000,60000].filter(v=>v<=total);
+  ticks.forEach(v=>{
+    const d = document.createElement('div');
+    d.className = 'tick major';
+    d.style.left = (v/total*100)+'%';
+    const lab = document.createElement('span'); lab.className='lab';
+    lab.textContent = v < 1000 ? v+'ms' : (v/1000)+'s';
+    d.appendChild(lab); track.appendChild(d);
+  });
+  // event ticks (clickable)
+  curEvents().forEach((e,i)=>{
+    const d = document.createElement('div');
+    d.className = 'tick event' + (e.is_error?' error':'') + (e.is_warn?' warn':'');
+    d.style.left = (e.t/total*100)+'%';
+    d.title = `t=${e.t}ms · ${e.actor} · ${e.fn}`;
+    d.onclick = ()=>{ state.t = e.t; state.playing=false; $('#play').textContent='▶ Play'; render(); };
+    track.appendChild(d);
+  });
+  // cursor
+  const c = document.createElement('div'); c.className='cursor'; c.id='cursor';
+  c.style.left = '0%';
+  track.appendChild(c);
+  track.onclick = (ev)=>{
+    if(ev.target!==track) return;
+    const r = track.getBoundingClientRect();
+    const pct = (ev.clientX-r.left)/r.width;
+    state.t = Math.max(0, Math.min(total, pct*total));
+    state.playing=false; $('#play').textContent='▶ Play';
+    render();
+  };
+}
+
+// --- Log --------------------------------------------------------------------
+function buildLog(){
+  const l = $('#log'); l.innerHTML = '';
+  curEvents().forEach((e,i)=>{
+    const r = document.createElement('div');
+    r.className = 'row' + (e.is_error?' error':'') + (e.is_warn?' warn':'');
+    r.dataset.i = i;
+    r.innerHTML = `<span class="t">[t=${formatT(e.t)}]</span>${escapeHtml(e.actor)} · ${escapeHtml(e.fn)} — ${escapeHtml(e.log||'')}`;
+    r.onclick = ()=>{ state.t = e.t; state.playing=false; $('#play').textContent='▶ Play'; render(); };
+    l.appendChild(r);
+  });
+}
+function formatT(ms){
+  if(ms<1000) return ms+'ms';
+  return (ms/1000).toFixed(ms<10000?2:1)+'s';
+}
+function escapeHtml(s){return (s+'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+function showCard(which){
+  $('#introCard').style.display = which==='intro' ? 'block' : 'none';
+  $('#stepCard').style.display  = which==='step'  ? 'block' : 'none';
+  $('#boxCard').style.display   = which==='box'   ? 'block' : 'none';
+}
+function buildIntro(){
+  const sc = curScen();
+  const intro = sc.intro || {};
+  let h = '';
+  h += `<p class="plain">${escapeHtml(sc.subtitle)}</p>`;
+  if(intro.setup) h += `<p>${escapeHtml(intro.setup)}</p>`;
+  if(intro.scenario_intro){
+    const s = intro.scenario_intro;
+    h += `<div class="pr-card">
+      <div class="head">📂 ${escapeHtml(s.repo)} · PR #${s.pr_number} · @${escapeHtml(s.actor)}</div>
+      <p class="title">${escapeHtml(s.title)}</p>
+      <div class="files">files changed: ${s.files_changed.map(escapeHtml).join(', ')}</div>
+      <pre class="io">${escapeHtml(s.diff_excerpt)}</pre>
+    </div>`;
+  }
+  if(intro.webhook_payload){
+    h += `<div class="lab">The actual HTTP request GitHub sends</div>`;
+    const headers = Object.entries(intro.headers).map(([k,v])=>k+': '+v).join('\n');
+    h += `<pre class="io">POST /webhook/github HTTP/1.1
+${escapeHtml(headers)}
+
+${escapeHtml(JSON.stringify(intro.webhook_payload, null, 2))}</pre>`;
+  }
+  $('#introBody').innerHTML = h;
+}
+function showBoxDoc(id){
+  const doc = BOX_DOCS[id];
+  if(!doc) return;
+  $('#bx-title').textContent = doc[0];
+  $('#bx-body').textContent = doc[1];
+  showCard('box');
+}
+
+
+// --- Tree -------------------------------------------------------------------
+function buildTree(){
+  // gather files per scenario
+  const files = new Set();
+  curEvents().forEach(e=>{ if(e.file) files.add(e.file); });
+  const body = $('#treeBody'); body.innerHTML='';
+  // group by top folder
+  const groups = {};
+  Array.from(files).sort().forEach(f=>{
+    const parts = f.split('/');
+    const top = parts.slice(0,2).join('/');
+    (groups[top] = groups[top]||[]).push(f);
+  });
+  Object.entries(groups).forEach(([g,fs])=>{
+    const h = document.createElement('h4'); h.textContent = g; body.appendChild(h);
+    const ul = document.createElement('ul');
+    fs.forEach(f=>{
+      const li = document.createElement('li');
+      li.textContent = f.replace(g+'/','');
+      li.dataset.file = f;
+      li.onclick = ()=>{
+        // jump to first event with this file
+        const ev = curEvents().find(e=>e.file===f);
+        if(ev){ state.t = ev.t; state.playing=false; $('#play').textContent='▶ Play'; render(); }
+      };
+      ul.appendChild(li);
+    });
+    body.appendChild(ul);
+  });
+}
+
+// --- Diagram ----------------------------------------------------------------
+const boxEls = {}, edgeEls = {};
+BOXES.forEach(b=> boxEls[b.id] = document.getElementById('box_'+b.id));
+EDGES.forEach(([a,b])=>{
+  edgeEls[a+'__'+b] = document.getElementById('edge_'+a+'__'+b);
+});
+Object.entries(boxEls).forEach(([id,el])=>{
+  if(!el) return;
+  el.style.cursor='pointer';
+  el.onclick = ()=>{
+    // Always teach what this module does (plain English first).
+    showBoxDoc(id);
+  };
+  el.ondblclick = ()=>{
+    // Double-click: scrub to a step that uses this module.
+    const evs = curEvents().filter(e => e.t <= state.t && (e.touch||[]).includes(id));
+    if(evs.length){ state.t = evs[evs.length-1].t; }
+    else {
+      const next = curEvents().find(e => (e.touch||[]).includes(id));
+      if(next) state.t = next.t;
+    }
+    state.playing=false; $('#play').textContent='▶ Play'; render();
+  };
+});
+
+function resetDiagram(){
+  Object.values(boxEls).forEach(el=> el && el.classList.remove('touched','active','error','warn'));
+  Object.values(edgeEls).forEach(el=> el && el.classList.remove('touched','active','error'));
+}
+
+// --- Render -----------------------------------------------------------------
+function currentEvent(){
+  const evs = curEvents();
+  // last event with t <= state.t
+  let idx = -1;
+  for(let i=0;i<evs.length;i++){ if(evs[i].t <= state.t) idx = i; else break; }
+  return idx;
+}
+function render(){
+  // cursor
+  const total = totalT();
+  $('#cursor').style.left = (state.t/total*100)+'%';
+  $('#tlabel').textContent = `t = ${formatT(Math.round(state.t))}`;
+
+  const idx = currentEvent();
+  state.evIdx = idx;
+
+  // diagram
+  resetDiagram();
+  const evs = curEvents();
+  // touched (cumulative)
+  const touched = new Set(), touchedEdges = new Set();
+  for(let i=0;i<=idx;i++){
+    (evs[i].touch||[]).forEach(t=> touched.add(t));
+  }
+  touched.forEach(id=>{ if(boxEls[id]) boxEls[id].classList.add('touched'); });
+  // light edges between touched boxes when both ends are touched
+  EDGES.forEach(([a,b])=>{
+    if(touched.has(a) && touched.has(b)){
+      const e = edgeEls[a+'__'+b]; if(e) e.classList.add('touched');
+    }
+  });
+  // active = current event boxes
+  if(idx>=0){
+    const ev = evs[idx];
+    (ev.touch||[]).forEach(id=>{
+      if(boxEls[id]){
+        boxEls[id].classList.remove('touched');
+        boxEls[id].classList.add(ev.is_error?'error':(ev.is_warn?'warn':'active'));
+      }
+    });
+    // ring3 attaches glow
+    (ev.ring3||[]).forEach(id=>{
+      if(boxEls[id]){
+        boxEls[id].classList.remove('touched');
+        boxEls[id].classList.add(ev.is_error?'error':'warn');
+      }
+    });
+    // animate the edge into the current actor from any touched neighbor
+    EDGES.forEach(([a,b])=>{
+      if((ev.touch||[]).includes(b) && touched.has(a)){
+        const e = edgeEls[a+'__'+b]; if(e){ e.classList.remove('touched'); e.classList.add(ev.is_error?'error':'active'); }
+      }
+    });
+
+    // inspector — show step card with plain narration first
+    showCard('step');
+    $('#ev-title').textContent = `${ev.actor} · ${ev.fn}`;
+    $('#ev-plain').textContent = ev.plain || ev.log || '';
+    $('#ev-file').textContent = ev.file || '';
+    $('#ev-t').textContent = formatT(ev.t);
+    $('#ev-caller').textContent = ev.caller || '';
+    $('#ev-fn').textContent = ev.fn || '';
+    $('#ev-touches').textContent = (ev.touch||[]).join(', ');
+    const cost = (ev.output && (ev.output.cost_usd!=null||ev.output.tokens_total!=null))
+      ? `$${ev.output.cost_usd ?? '–'} · ${ev.output.tokens_total ?? '–'} tok` : '—';
+    $('#ev-cost').textContent = cost;
+    $('#ev-input').textContent = JSON.stringify(ev.input||{}, null, 2);
+    $('#ev-output').textContent = JSON.stringify(ev.output||{}, null, 2);
+    if(ev.code){
+      $('#codeLab').style.display='block';
+      $('#ev-code').style.display='block';
+      $('#ev-code').textContent = ev.code;
+    } else {
+      $('#codeLab').style.display='none';
+      $('#ev-code').style.display='none';
+    }
+  } else {
+    showCard('intro');
+  }
+
+  // log highlighting
+  $$('#log .row').forEach(r=>{
+    const i = +r.dataset.i;
+    r.classList.toggle('fired', i<=idx);
+    r.classList.toggle('current', i===idx);
+  });
+  if(idx>=0){
+    const r = $(`#log .row[data-i="${idx}"]`);
+    if(r) r.scrollIntoView({block:'nearest'});
+  }
+
+  // tree highlighting
+  $$('#tree li').forEach(li=>{
+    const f = li.dataset.file;
+    const seen = curEvents().slice(0, idx+1).some(e=>e.file===f);
+    li.classList.toggle('touched', seen);
+    li.classList.toggle('active', idx>=0 && curEvents()[idx].file===f);
+  });
+}
+
+// --- Player loop ------------------------------------------------------------
+function tick(now){
+  if(!state.lastFrame) state.lastFrame = now;
+  const dt = now - state.lastFrame;
+  state.lastFrame = now;
+  if(state.playing){
+    const speed = parseFloat($('#speed').value);
+    // simulated ms per real ms
+    state.t += dt * speed * 6;   // 6× base so happy path plays in ~10s at 1×
+    if(state.t >= totalT()){ state.t = totalT(); state.playing=false; $('#play').textContent='▶ Play'; }
+    render();
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// --- Controls ---------------------------------------------------------------
+$('#play').onclick = ()=>{
+  if(state.t >= totalT()-1) state.t = 0;
+  state.playing = !state.playing;
+  $('#play').textContent = state.playing ? '⏸ Pause' : '▶ Play';
+};
+$('#reset').onclick = ()=>{ state.t=0; state.playing=false; $('#play').textContent='▶ Play'; render(); };
+$('#step-fwd').onclick = ()=>{
+  const evs = curEvents();
+  const next = evs.find(e=>e.t > state.t + 0.001);
+  if(next){ state.t = next.t; render(); }
+};
+$('#step-back').onclick = ()=>{
+  const evs = curEvents();
+  let prev = null;
+  for(const e of evs){ if(e.t < state.t - 0.001) prev = e; else break; }
+  state.t = prev? prev.t : 0;
+  render();
+};
+scenSel.onchange = ()=>loadScenario(scenSel.value);
+// any control interaction returns from box-explainer view
+['#play','#step-fwd','#step-back','#reset'].forEach(s=>{
+  const el=$(s); if(el) el.addEventListener('click',()=>{ if($('#boxCard').style.display==='block') showCard(state.evIdx>=0?'step':'intro'); });
+});
+
+document.addEventListener('keydown', (e)=>{
+  if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA') return;
+  if(e.code==='Space'){ e.preventDefault(); $('#play').click(); }
+  else if(e.key==='ArrowRight'){ $('#step-fwd').click(); }
+  else if(e.key==='ArrowLeft'){ $('#step-back').click(); }
+  else if(e.key==='r' || e.key==='R'){ $('#reset').click(); }
+  else if('123456'.includes(e.key)){
+    const keys = Object.keys(SCENARIOS);
+    const k = keys[+e.key - 1]; if(k) loadScenario(k);
+  }
+});
+
+document.addEventListener('click', (e)=>{
+  if(e.target && e.target.id==='introPlay'){
+    state.t = 0; state.playing = true; $('#play').textContent = '⏸ Pause';
+    showCard('step'); render();
+  }
+  if(e.target && e.target.id==='bxBack'){
+    if(state.evIdx>=0) showCard('step'); else showCard('intro');
+  }
+});
+loadScenario('happy');
+</script>
+</body>
+</html>
